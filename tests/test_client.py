@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from async_cnes import CNESClient, CNESServico
+from cnes_client import CNESClient, CNESServico
 
 
 class FakeService:
@@ -41,10 +41,10 @@ async def test_leitos_consulta_servico_e_normaliza_retorno() -> None:
     client = CNESClient()
     client._clients[CNESServico.LEITO] = zeep_client
 
-    leitos = await client.leitos("2400737")
+    leitos = await client.leitos("4013484")
 
     assert zeep_client.service.calls == [
-        ("consultarLeitosCNES", {"CodigoCNES": "2400737"}),
+        ("consultarLeitosCNES", {"CodigoCNES": "4013484"}),
     ]
     assert leitos == [
         {
@@ -76,12 +76,12 @@ async def test_profissionais_consulta_servico_e_retorna_cpf_cns() -> None:
     client = CNESClient()
     client._clients[CNESServico.PROFISSIONAL_SAUDE] = zeep_client
 
-    profissionais = await client.profissionais("2400737")
+    profissionais = await client.profissionais("4013484")
 
     assert zeep_client.service.calls == [
         (
             "consultarProfissionaisSaude",
-            {"FiltroPesquisaEstabelecimentoSaude": {"CodigoCNES": "2400737"}},
+            {"FiltroPesquisaEstabelecimentoSaude": {"CodigoCNES": "4013484"}},
         ),
     ]
     assert profissionais == [

@@ -17,13 +17,13 @@ pip install 3s-cnes-client
 ```python
 import asyncio
 
-from async_cnes import CNESClient
+from cnes_client import CNESClient
 
 
 async def main():
     async with CNESClient() as client:
-        leitos = await client.leitos("2400737")
-        profissionais = await client.profissionais("2400737")
+        leitos = await client.leitos("4013484")
+        profissionais = await client.profissionais("4013484")
 
         print(leitos)
         print(profissionais)
@@ -35,12 +35,12 @@ asyncio.run(main())
 Se preferir fechar o cliente manualmente:
 
 ```python
-from async_cnes import CNESClient
+from cnes_client import CNESClient
 
 client = CNESClient()
 
 try:
-    leitos = await client.leitos("2400737")
+    leitos = await client.leitos("4013484")
 finally:
     await client.close()
 ```
