@@ -1,10 +1,10 @@
 # 3s-cnes-client
 
-Cliente Python moderno, tipado e assíncrono para o serviço SOAP oficial do CNES
-(Cadastro Nacional de Estabelecimentos de Saúde).
+Cliente Python assíncrono para consultar leitos e profissionais nos serviços
+SOAP públicos do CNES (Cadastro Nacional de Estabelecimentos de Saúde).
 
-A biblioteca encapsula SOAP/XML e entrega modelos Pydantic serializáveis para JSON.
-O usuário informa um CNES e recebe dados normalizados do estabelecimento.
+O pacote é exclusivamente assíncrono e usa `zeep[async]` para consumir os
+serviços SOAP.
 
 ## Instalação
 
@@ -12,102 +12,94 @@ O usuário informa um CNES e recebe dados normalizados do estabelecimento.
 pip install 3s-cnes-client
 ```
 
-## Exemplo simples
-
-```python
-import asyncio
-from async_cnes import CnesClient
-
-async def main():
-    async with CnesClient() as client:
-        unidade = await client.consultar_estabelecimento("2400737")
-
-        print(unidade)
-
-asyncio.run(main())
-```
-
-## Exemplo JSON
-
-```python
-json_data = unidade.model_dump()
-
-print(json_data)
-```
-
-## Exemplo JSON String
-
-```python
-json_string = unidade.model_dump_json(indent=2)
-
-print(json_string)
-```
-
-## Tratamento de erros
+## Uso
 
 ```python
 import asyncio
 
-from async_cnes import CnesClient
-from async_cnes.exceptions import (
-    CnesConnectionError,
-    CnesNotFoundError,
-    CnesSoapFaultError,
-    CnesTimeoutError,
-    CnesValidationError,
-)
+from async_cnes import CNESClient
+
 
 async def main():
-    try:
-        async with CnesClient(timeout=15.0) as client:
-            unidade = await client.consultar_estabelecimento("2400737")
-            print(unidade.model_dump())
-    except CnesValidationError:
-        print("CNES inválido")
-    except CnesNotFoundError:
-        print("Estabelecimento não encontrado")
-    except CnesSoapFaultError as exc:
-        print(exc.fault_string)
-    except CnesTimeoutError:
-        print("Timeout ao consultar o CNES")
-    except CnesConnectionError:
-        print("Falha de conexão com o CNES")
+    async with CNESClient() as client:
+        leitos = await client.leitos("2400737")
+        profissionais = await client.profissionais("2400737")
+
+        print(leitos)
+        print(profissionais)
+
 
 asyncio.run(main())
 ```
 
-## Configuração
+Se preferir fechar o cliente manualmente:
 
 ```python
-from async_cnes import CnesClient, RetryConfig
+from async_cnes import CNESClient
 
-client = CnesClient(
-    endpoint="https://servicos.saude.gov.br/cnes/CnesService/v1r0",
-    timeout=10.0,
-    retry=RetryConfig(enabled=True, max_attempts=3, initial_backoff=0.2, max_backoff=2.0),
-    headers={"X-Request-Id": "exemplo"},
-    user_agent="minha-aplicacao/1.0",
-    proxy=None,
-)
+client = CNESClient()
+
+try:
+    leitos = await client.leitos("2400737")
+finally:
+    await client.close()
 ```
 
-## Contrato SOAP implementado
+## Métodos disponíveis
 
-WSDL oficial:
+### `leitos(cnes: str) -> list[dict]`
 
-```text
-https://servicos.saude.gov.br/cnes/CnesService/v1r0?wsdl
+Consulta os perfis de leitos vinculados ao código CNES informado.
+
+Retorno: uma lista de dicionários contendo as informações de cada perfil de
+leito.
+
+```json
+[
+  {
+    "codigo": "96",
+    "descricao": "SUPORTE VENTILATORIO PULMONAR",
+    "dataAtualizacao": "2026-05-18T00:00:00",
+    "quantidadeLeito": 4,
+    "quantidadeLeitoSUS": 4
+  },
+  {
+    "codigo": "02",
+    "descricao": "CARDIOLOGIA",
+    "dataAtualizacao": "2026-05-18T00:00:00",
+    "quantidadeLeito": 6,
+    "quantidadeLeitoSUS": 0
+  }
+]
 ```
 
-Primeira operação implementada:
+### `profissionais(cnes: str) -> list[dict]`
 
-```text
-consultarEstabelecimentoSaude
+Consulta os profissionais vinculados ao código CNES informado.
+
+Retorno: uma lista de dicionários contendo o CPF e o CNS de cada profissional
+ligado ao CNES.
+
+```json
+[
+  {
+    "CNS": "709809023050097",
+    "CPF": "413******00"
+  },
+  {
+    "CNS": "708408234337161",
+    "CPF": "050******35"
+  },
+  {
+    "CNS": "704102842163350",
+    "CPF": "085******52"
+  },
+  {
+    "CNS": "700509551692756",
+    "CPF": "116******74"
+  }
+]
 ```
-
-O contrato usa SOAP 1.2 document/literal. O `soapAction` não é obrigatório.
-A requisição envia `requestConsultarEstabelecimentoSaude` com
-`CodigoCNES/codigo`, validado como string de 7 dígitos.
 
 ## Desenvolvimento
 
@@ -118,15 +110,3 @@ mypy src
 pytest
 python -m build
 ```
-
-Os testes unitários usam respostas SOAP mockadas e não acessam o serviço real.
-Testes de integração são opcionais:
-
-```bash
-ASYNC_CNES_RUN_INTEGRATION=1 pytest -m integration
-```
-
-## Publicação
-
-O projeto inclui workflow de GitHub Actions para testes, build e publicação no
-PyPI com Trusted Publishing. Veja `docs/publicacao.md`.

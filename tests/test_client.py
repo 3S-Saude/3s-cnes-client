@@ -1,91 +1,110 @@
-import httpx
+from collections import OrderedDict
+from datetime import date, datetime
+from decimal import Decimal
+
 import pytest
 
-from async_cnes import CnesClient, RetryConfig
-from async_cnes.exceptions import CnesConnectionError, CnesTimeoutError, CnesValidationError
-
-from .fixtures import SOAP_SUCCESS_RESPONSE
+from async_cnes import CNESClient, CNESServico
 
 
-@pytest.mark.asyncio
-async def test_client_consultar_estabelecimento() -> None:
-    requests: list[httpx.Request] = []
+class FakeService:
+    def __init__(self, response):
+        self.response = response
+        self.calls = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        assert b"requestConsultarEstabelecimentoSaude" in request.content
-        return httpx.Response(200, content=SOAP_SUCCESS_RESPONSE)
+    async def consultarLeitosCNES(self, **kwargs):
+        self.calls.append(("consultarLeitosCNES", kwargs))
+        return self.response
 
-    async_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    async def consultarProfissionaisSaude(self, **kwargs):
+        self.calls.append(("consultarProfissionaisSaude", kwargs))
+        return self.response
 
-    async with CnesClient(endpoint="https://example.test/cnes", http_client=async_client) as client:
-        unidade = await client.consultar_estabelecimento("2400737")
 
-    assert unidade.cnes == "2400737"
-    assert requests[0].url == "https://example.test/cnes"
+class FakeZeepClient:
+    def __init__(self, response):
+        self.service = FakeService(response)
 
 
 @pytest.mark.asyncio
-async def test_client_validates_cnes_before_request() -> None:
-    async_client = httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda _request: httpx.Response(500)),
+async def test_leitos_consulta_servico_e_normaliza_retorno() -> None:
+    response = [
+        OrderedDict(
+            codigo="96",
+            descricao="SUPORTE VENTILATORIO PULMONAR",
+            dataAtualizacao=datetime(2026, 5, 18),
+            quantidadeLeito=Decimal("4"),
+            quantidadeLeitoSUS=4,
+        ),
+    ]
+    zeep_client = FakeZeepClient(response)
+    client = CNESClient()
+    client._clients[CNESServico.LEITO] = zeep_client
+
+    leitos = await client.leitos("2400737")
+
+    assert zeep_client.service.calls == [
+        ("consultarLeitosCNES", {"CodigoCNES": "2400737"}),
+    ]
+    assert leitos == [
+        {
+            "codigo": "96",
+            "descricao": "SUPORTE VENTILATORIO PULMONAR",
+            "dataAtualizacao": "2026-05-18T00:00:00",
+            "quantidadeLeito": 4.0,
+            "quantidadeLeitoSUS": 4,
+        },
+    ]
+
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_profissionais_consulta_servico_e_retorna_cpf_cns() -> None:
+    response = [
+        {
+            "CNS": [{"numeroCNS": "709809023050097"}],
+            "CPF": {"numeroCPF": "413******00"},
+            "nome": "Campo ignorado",
+        },
+        {
+            "CNS": [],
+            "CPF": {},
+        },
+    ]
+    zeep_client = FakeZeepClient(response)
+    client = CNESClient()
+    client._clients[CNESServico.PROFISSIONAL_SAUDE] = zeep_client
+
+    profissionais = await client.profissionais("2400737")
+
+    assert zeep_client.service.calls == [
+        (
+            "consultarProfissionaisSaude",
+            {"FiltroPesquisaEstabelecimentoSaude": {"CodigoCNES": "2400737"}},
+        ),
+    ]
+    assert profissionais == [
+        {"CNS": "709809023050097", "CPF": "413******00"},
+        {"CNS": None, "CPF": None},
+    ]
+
+    await client.close()
+
+
+def test_normalizar_json_converte_tipos_nao_serializaveis() -> None:
+    client = CNESClient()
+
+    dados = client._normalizar_json(
+        {
+            "data": date(2026, 5, 18),
+            "data_hora": datetime(2026, 5, 18, 10, 30),
+            "decimal": Decimal("10.5"),
+        },
     )
 
-    async with CnesClient(endpoint="https://example.test/cnes", http_client=async_client) as client:
-        with pytest.raises(CnesValidationError):
-            await client.consultar_estabelecimento("abc")
-
-
-@pytest.mark.asyncio
-async def test_client_retries_transient_status() -> None:
-    calls = 0
-
-    def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return httpx.Response(503, content=b"service unavailable")
-        return httpx.Response(200, content=SOAP_SUCCESS_RESPONSE)
-
-    async_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-
-    async with CnesClient(
-        endpoint="https://example.test/cnes",
-        retry=RetryConfig(enabled=True, max_attempts=2, initial_backoff=0, max_backoff=0),
-        http_client=async_client,
-    ) as client:
-        unidade = await client.consultar_estabelecimento("2400737")
-
-    assert unidade.cnes == "2400737"
-    assert calls == 2
-
-
-@pytest.mark.asyncio
-async def test_client_timeout_error() -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("boom")
-
-    async_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-
-    async with CnesClient(
-        endpoint="https://example.test/cnes",
-        retry=RetryConfig(enabled=False),
-        http_client=async_client,
-    ) as client:
-        with pytest.raises(CnesTimeoutError):
-            await client.consultar_estabelecimento("2400737")
-
-
-@pytest.mark.asyncio
-async def test_client_connection_error_on_http_error() -> None:
-    async_client = httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda _request: httpx.Response(404, content=b"not found")),
-    )
-
-    async with CnesClient(
-        endpoint="https://example.test/cnes",
-        retry=RetryConfig(enabled=False),
-        http_client=async_client,
-    ) as client:
-        with pytest.raises(CnesConnectionError):
-            await client.consultar_estabelecimento("2400737")
+    assert dados == {
+        "data": "2026-05-18",
+        "data_hora": "2026-05-18T10:30:00",
+        "decimal": 10.5,
+    }
