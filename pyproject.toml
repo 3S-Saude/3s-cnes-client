@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 authors = [
-    { name = "3S" },
+    { name = "3S Saúde" },
 ]
 keywords = ["cnes", "datasus", "saude", "soap", "async", "httpx"]
 classifiers = [
