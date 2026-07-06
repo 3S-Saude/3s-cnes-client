@@ -1,7 +1,8 @@
 # 3s-cnes-client
 
-Cliente Python assíncrono para consultar leitos e profissionais nos serviços
-SOAP públicos do CNES (Cadastro Nacional de Estabelecimentos de Saúde).
+Cliente Python assíncrono para consultar estabelecimentos, leitos e
+profissionais nos serviços SOAP públicos do CNES (Cadastro Nacional de
+Estabelecimentos de Saúde).
 
 O pacote é exclusivamente assíncrono e usa `zeep[async]` para consumir os
 serviços SOAP.
@@ -22,9 +23,11 @@ from cnes_client import CNESClient
 
 async def main():
     async with CNESClient() as client:
+        estabelecimento = await client.estabelecimento("7869231")
         leitos = await client.leitos("4013484")
         profissionais = await client.profissionais("4013484")
 
+        print(estabelecimento)
         print(leitos)
         print(profissionais)
 
@@ -46,6 +49,45 @@ finally:
 ```
 
 ## Métodos disponíveis
+
+### `estabelecimento(cnes: str) -> dict`
+
+Consulta os dados completos de um estabelecimento pelo código CNES informado.
+
+Retorno: um dicionário com o resultado completo do serviço
+`consultarEstabelecimentoSaude`, incluindo dados do estabelecimento,
+profissionais, leitos, habilitações, equipamentos, SAMU e sumário quando
+presentes no retorno do CNES.
+
+```json
+{
+  "EstabelecimentoSaude": {
+    "CodigoCNES": {
+      "codigo": "7869231"
+    },
+    "CodigoUnidade": {
+      "codigo": "5105307869231"
+    },
+    "nomeFantasia": {
+      "Nome": "CENTRAL DE REGULACAO"
+    },
+    "nomeEmpresarial": {
+      "Nome": "PREFEITURA MUNICIPAL DE LUCIARA"
+    },
+    "dataAtualizacao": "2026-06-24",
+    "fluxoClientela": "ATENDIMENTO DE DEMANDA REFERENCIADA"
+  },
+  "profissional": [],
+  "leito": [],
+  "habilitacao": [],
+  "equipamento": [],
+  "samu": [],
+  "sumario": {
+    "quantidadeProfissionaisSaude": 3,
+    "quantidadeLeitos": 0
+  }
+}
+```
 
 ### `leitos(cnes: str) -> list[dict]`
 
